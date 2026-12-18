@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STRATA — Autonomous Multi-Entity Treasury Close Swarm</title>
+  <style>
+    :root { --bg:#090d16; --card:#111827; --sub:#182235; --border:#1f2937; --text:#f8fafc; --muted:#94a3b8; --blue:#3b82f6; --green:#10b981; --amber:#f59e0b; --red:#ef4444; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; padding:24px; }
+    .wrap { max-width:1200px; margin:0 auto; display:grid; gap:18px; }
+    header, .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px 20px; }
+    header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+    textarea { width:100%; background:var(--sub); color:var(--text); border:1px solid var(--border); border-radius:9px; padding:10px; font-family:ui-monospace,monospace; font-size:12px; margin-bottom:10px; }
+    button { border:none; border-radius:8px; padding:9px 14px; font-size:12.5px; font-weight:600; cursor:pointer; }
+    .btn-blue { background:var(--blue); color:#fff; }
+    .btn-sub { background:var(--sub); color:#e2e8f0; border:1px solid var(--border); }
+    .item { background:var(--sub); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:12.5px; margin-top:10px; }
+    .mono { font-family:ui-monospace,monospace; font-size:11.5px; color:#cbd5e1; }
+    .pill { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+    .ok { background:rgba(16,185,129,0.16); color:#34d399; }
+    .bad { background:rgba(239,68,68,0.16); color:#f87171; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1 style="font-size:20px;">STRATA <span style="font-size:12px;color:#34d399;">Autonomous Treasury &amp; Close Swarm</span></h1>
+        <p style="font-size:13px;color:var(--muted);">FX Normalization → Split-Invoice &amp; Gateway-Fee Forensics → Double-Entry Invariant Verifier (Debits == Credits)</p>
+      </div>
+      <button class="btn-sub" onclick="runEvals()">Run 8-Case Eval Suite</button>
+    </header>
+    <div class="grid">
+      <div class="card">
+        <h2 style="font-size:14px;margin-bottom:8px;">Close Batch Payload (JSON)</h2>
+        <textarea id="payload" rows="13">{
+  "period": "2026-12",
+  "bank_transactions": [
+    {"tx_id": "TX-101", "entity": "US-HQ", "currency": "USD", "amount": 9710.0, "memo": "Stripe payout batch", "date": "2026-12-10"},
+    {"tx_id": "TX-102", "entity": "EU-SUB", "currency": "EUR", "amount": 10000.0, "memo": "SEPA wire", "date": "2026-12-10"}
+  ],
+  "ledger_entries": [
+    {"invoice_id": "INV-801", "entity": "US-HQ", "currency": "USD", "amount": 10000.0, "counterparty": "Acme"},
+    {"invoice_id": "INV-802", "entity": "EU-SUB", "currency": "USD", "amount": 10800.0, "counterparty": "Globex"}
+  ]
+}</textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-blue" onclick="runClose(false)">Run Close Swarm</button>
+          <button class="btn-sub" onclick="runClose(true)">Test Unbalanced Invariant Trap</button>
+        </div>
+        <div id="result"></div>
+      </div>
+      <div class="card">
+        <h2 style="font-size:14px;">Verified Double-Entry Journals &amp; Evals</h2>
+        <div id="evals"></div>
+        <div id="journals"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    async function runClose(injectUnbalanced) {
+      const body = JSON.parse(document.getElementById('payload').value);
+      body.inject_unbalanced_journal = injectUnbalanced;
+      const res = await fetch('/api/reconcile', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+      });
+      const r = await res.json();
+      document.getElementById('result').innerHTML = `
+        <div class="item">
+          <div style="display:flex;justify-content:space-between;"><strong class="mono">${r.run_id}</strong><span class="pill ${r.status==='reconciled'?'ok':'bad'}">${r.status}</span></div>
+          <div class="mono" style="margin-top:6px;">Auto-Match: ${r.auto_match_rate_pct}% | Reconciled: $${r.total_reconciled_usd} | Errors: ${(r.invariant_errors||[]).join('; ') || 'None'}</div>
+        </div>
+      `;
+      document.getElementById('journals').innerHTML = (r.journals||[]).map(j => `
+        <div class="item">
+          <div style="display:flex;justify-content:space-between;"><strong class="mono">${j.journal_id}</strong><span class="pill ${j.balanced?'ok':'bad'}">balanced=${j.balanced}</span></div>
+          <div>${j.description}</div>
+          <div class="mono">${JSON.stringify(j.lines)}</div>
+        </div>
+      `).join('');
+    }
+    async function runEvals() {
+      const res = await fetch('/api/evals/run', { method:'POST' });
+      const e = await res.json();
+      document.getElementById('evals').innerHTML = `<div class="item"><strong>Eval Pass Rate: ${e.pass_rate_pct}% (${e.passed_cases}/${e.total_cases})</strong> | P95: ${e.p95_latency_ms}ms</div>`;
+    }
+  </script>
+</body>
+</html>
